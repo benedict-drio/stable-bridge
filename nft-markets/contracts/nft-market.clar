@@ -83,3 +83,46 @@
     (ok listing-id)
   )
 )
+
+(define-private (transfer-nft (nft-contract <nft-trait>) (token-id uint) (sender principal) (recipient principal))
+  (contract-call? nft-contract transfer token-id sender recipient))
+
+;; ... rest of your contract code ...
+
+(define-read-only (get-listing (listing-id uint))
+  (map-get? listings listing-id)
+)
+
+(define-public (cancel-listing (listing-id uint) (nft-asset-contract <nft-trait>))
+  (let (
+    (listing (unwrap! (map-get? listings listing-id) ERR_UNKNOWN_LISTING))
+    (maker (get maker listing))
+  )
+    ;; Verify that the caller of the function is the creator of the NFT to be cancelled
+    (asserts! (is-eq maker tx-sender) ERR_UNAUTHORISED)
+    ;; Verify that the asset contract to use is the same one that the NFT uses
+    (asserts! (is-eq
+      (get nft-asset-contract listing)
+      (contract-of nft-asset-contract)
+    ) ERR_NFT_ASSET_MISMATCH)
+    ;; Delete the listing
+    (map-delete listings listing-id)
+    ;; Transfer the NFT from this contract's principal back to the creator's principal
+    (as-contract (transfer-nft nft-asset-contract (get token-id listing) tx-sender maker))
+  )
+)
+
+(define-map whitelisted-asset-contracts principal bool)
+
+(define-read-only (is-whitelisted (asset-contract principal))
+  (default-to false (map-get? whitelisted-asset-contracts asset-contract))
+)
+
+;; Define error code for invalid contract
+(define-constant ERR_INVALID_CONTRACT (err u2009))
+
+;; Fix the set-whitelisted function
+(define-public (set-whitelisted (asset-contract principal) (whitelisted bool))
+  (begin
+    ;; Only check that the caller is authorized
+    (asserts! (is-eq contract-owner tx-sender) ERR_UNAUTHORISED)
