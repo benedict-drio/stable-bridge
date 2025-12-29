@@ -38,3 +38,48 @@
     payment-asset-contract: (optional principal)
   }
 )
+
+;; Used for unique IDs for each listing
+(define-data-var listing-nonce uint u0)
+
+(define-public (list-asset
+  (nft-asset-contract <nft-trait>)
+  (nft-asset {
+    taker: (optional principal),
+    token-id: uint,
+    expiry: uint,
+    price: uint,
+    payment-asset-contract: (optional principal)
+  })
+)
+  (let ((listing-id (var-get listing-nonce)))
+    ;; Verify that the contract of this asset is whitelisted
+    (asserts! (is-whitelisted (contract-of nft-asset-contract)) ERR_ASSET_CONTRACT_NOT_WHITELISTED)
+    ;; Verify that the asset is not expired
+    (asserts! (> (get expiry nft-asset) block-height) ERR_EXPIRY_IN_PAST)
+    ;; Verify that the asset price is greater than zero
+    (asserts! (> (get price nft-asset) u0) ERR_PRICE_ZERO)
+    ;; Verify that the contract of the payment is whitelisted
+    (asserts! (match (get payment-asset-contract nft-asset)
+      payment-asset
+      (is-whitelisted payment-asset)
+      true
+    ) ERR_PAYMENT_CONTRACT_NOT_WHITELISTED)
+    ;; Transfer the NFT ownership to this contract's principal
+    (try! (transfer-nft
+      nft-asset-contract
+      (get token-id nft-asset)
+      tx-sender
+      (as-contract tx-sender)
+    ))
+    ;; List the NFT in the listings map
+    (map-set listings listing-id (merge
+      { maker: tx-sender, nft-asset-contract: (contract-of nft-asset-contract) }
+      nft-asset
+    ))
+    ;; Increment the nonce to use for the next unique listing ID
+    (var-set listing-nonce (+ listing-id u1))
+    ;; Return the created listing ID
+    (ok listing-id)
+  )
+)
