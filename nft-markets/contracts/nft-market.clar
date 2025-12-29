@@ -126,6 +126,7 @@
   (begin
     ;; Only check that the caller is authorized
     (asserts! (is-eq contract-owner tx-sender) ERR_UNAUTHORISED)
+    
     ;; This is the key fix: use a simple version without try!
     ;; Instead of returning bool, we'll return a response type
     (if (is-eq asset-contract tx-sender)
@@ -212,5 +213,42 @@
     
     ;; Return the listing ID that was just purchased
     (ok listing-id)
+  )
+)
+
+(define-private (transfer-ft (ft-contract <ft-trait>) (amount uint) (sender principal) (recipient principal))
+  (contract-call? ft-contract transfer amount sender recipient none))
+
+(define-private (assert-can-fulfil
+  (nft-asset-contract principal)
+  (payment-asset-contract (optional principal))
+  (listing {
+    maker: principal,
+    taker: (optional principal),
+    token-id: uint,
+    nft-asset-contract: principal,
+    expiry: uint,
+    price: uint,
+    payment-asset-contract: (optional principal)
+  })
+)
+  (begin
+    ;; Verify that the buyer is not the same as the NFT creator
+    (asserts! (not (is-eq (get maker listing) tx-sender)) ERR_MAKER_TAKER_EQUAL)
+    ;; Verify the buyer has been set in the listing metadata as its `taker`
+    (asserts!
+      (match (get taker listing) intended-taker (is-eq intended-taker tx-sender) true)
+      ERR_UNINTENDED_TAKER
+    )
+    ;; Verify the listing for purchase is not expired
+    (asserts! (< block-height (get expiry listing)) ERR_LISTING_EXPIRED)
+    ;; Verify the asset contract used to purchase the NFT is the same as the one set on the NFT
+    (asserts! (is-eq (get nft-asset-contract listing) nft-asset-contract) ERR_NFT_ASSET_MISMATCH)
+    ;; Verify the payment contract used to purchase the NFT is the same as the one set on the NFT
+    (asserts!
+      (is-eq (get payment-asset-contract listing) payment-asset-contract)
+      ERR_PAYMENT_ASSET_MISMATCH
+    )
+    (ok true)
   )
 )
